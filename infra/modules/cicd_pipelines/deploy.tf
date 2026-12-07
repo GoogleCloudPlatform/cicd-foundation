@@ -23,6 +23,11 @@ locals {
     ] : [],
     length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0 ? [
       "roles/aiplatform.user",
+      "roles/run.admin",
+      "roles/iap.admin",
+      "roles/iam.serviceAccountUser",
+      "roles/artifactregistry.admin",
+      "roles/storage.admin",
     ] : [],
   ))
 

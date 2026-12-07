@@ -137,7 +137,7 @@ resource "google_secure_source_manager_repository" "cicd_foundation" {
 
   initial_config {
     default_branch = var.git_branch_trigger
-    gitignores     = ["Python"]
+    gitignores     = ["python"]
   }
 
   lifecycle {

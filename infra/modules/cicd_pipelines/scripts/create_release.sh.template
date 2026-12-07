@@ -14,10 +14,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-gcloud deploy releases create "rel-${SHORT_SHA}" \
+RESOLVED_SHA="$COMMIT_SHA"
+if [ -z "$${RESOLVED_SHA}" ]; then RESOLVED_SHA=$$(git rev-parse HEAD); fi
+RESOLVED_SHORT="$SHORT_SHA"
+if [ -z "$${RESOLVED_SHORT}" ]; then RESOLVED_SHORT=$$(git rev-parse --short=7 HEAD); fi
+RESOLVED_REV="$REVISION_ID"
+if [ -z "$${RESOLVED_REV}" ]; then RESOLVED_REV="$${RESOLVED_SHA}"; fi
+
+BUILD_ARTIFACTS_FLAG=""
+if grep -Eq '"image(Name)?":' "${_SKAFFOLD_OUTPUT}" 2>/dev/null; then
+  BUILD_ARTIFACTS_FLAG="--build-artifacts=${_SKAFFOLD_OUTPUT}"
+fi
+
+gcloud deploy releases create "rel-$${RESOLVED_SHORT}" \
   --delivery-pipeline="${_PIPELINE_NAME}" \
-  --build-artifacts="${_SKAFFOLD_OUTPUT}" \
-  --labels="commit-sha=$COMMIT_SHA,commit-short-sha=$SHORT_SHA,commitId=$REVISION_ID,gcb-build-id=$BUILD_ID" \
-  --annotations="commit-sha=$COMMIT_SHA,commit-short-sha=$SHORT_SHA,commitId=$REVISION_ID,gcb-build-id=$BUILD_ID" \
+  $${BUILD_ARTIFACTS_FLAG} \
+  --labels="commit-sha=$${RESOLVED_SHA},commit-short-sha=$${RESOLVED_SHORT},commitId=$${RESOLVED_REV},gcb-build-id=$BUILD_ID" \
+  --annotations="commit-sha=$${RESOLVED_SHA},commit-short-sha=$${RESOLVED_SHORT},commitId=$${RESOLVED_REV},gcb-build-id=$BUILD_ID" \
   --region="${_REGION}" \
-  --deploy-parameters="commit-sha=$COMMIT_SHA,commit-short-sha=$SHORT_SHA,commitId=$REVISION_ID,gcb-build-id=$BUILD_ID,namespace=${_NAMESPACE}"
+  --deploy-parameters="commit-sha=$${RESOLVED_SHA},commit-short-sha=$${RESOLVED_SHORT},commitId=$${RESOLVED_REV},gcb-build-id=$BUILD_ID,namespace=${_NAMESPACE}"
