@@ -27,7 +27,8 @@ locals {
     ],
     length(local.cloud_deploy_apps) > 0 ? ["clouddeploy.googleapis.com"] : [],
     length(local.scheduled_apps) > 0 ? ["cloudscheduler.googleapis.com"] : [],
-    local.source.ssm ? ["apikeys.googleapis.com", "securesourcemanager.googleapis.com"] : []
+    local.source.ssm ? ["apikeys.googleapis.com", "securesourcemanager.googleapis.com"] : [],
+    var.agent_gateway_enabled && local.has_agentruntime_apps ? ["networkservices.googleapis.com"] : []
   )
 
   app_source = {
@@ -42,10 +43,14 @@ locals {
       has_git_repo = v.git_repo != null
       has_github   = v.github != null || (v.ssm == null && v.git_repo == null && local.source.github)
       has_ssm      = v.ssm != null || (v.github == null && v.git_repo == null && local.source.ssm)
-      ssm = v.ssm != null ? v.ssm : (v.github == null && v.git_repo == null && local.source.ssm ? {
-        instance_id = local.ssm_instance_id
-        repo_name   = var.secure_source_manager_repo_name
-        branch      = var.git_branch_trigger
+      ssm = v.ssm != null ? {
+        instance_id = coalesce(v.ssm.instance_id, local.ssm_instance_id)
+        repo_name   = v.ssm.repo_name
+        branch      = coalesce(v.ssm.branch, var.git_branch_trigger)
+        } : (v.github == null && v.git_repo == null && local.source.ssm ? {
+          instance_id = local.ssm_instance_id
+          repo_name   = var.secure_source_manager_repo_name
+          branch      = var.git_branch_trigger
       } : null)
       # go/keep-sorted end
     }
@@ -147,6 +152,8 @@ locals {
 
   github_repo = var.github_repo != null && var.github_repo != "" ? var.github_repo : null
 
+  has_agentruntime_apps = length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0
+
   kms_project_id = data.google_project.project.project_id
 
   needs_agent_platform_access = anytrue([
@@ -159,7 +166,7 @@ locals {
 
   source = {
     github = local.github_owner != null && local.github_repo != null
-    ssm    = var.secure_source_manager_always_create || ((local.github_owner == null || local.github_repo == null) && anytrue([for k, v in var.apps : v.github == null && v.git_repo == null]))
+    ssm    = var.secure_source_manager_always_create || anytrue([for k, v in var.apps : v.ssm != null]) || ((local.github_owner == null || local.github_repo == null) && anytrue([for k, v in var.apps : v.github == null && v.git_repo == null]))
   }
 
   workstation_apps = { for k, v in var.apps : k => v if v.runtime == "workstations" }

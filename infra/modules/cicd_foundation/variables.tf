@@ -112,9 +112,10 @@ variable "apps" {
       branch_pattern = string
     })),
     ssm = optional(object({
-      instance_id = string
+      instance_id = optional(string)
       repo_name   = string
-      branch      = string
+      branch      = optional(string, "main")
+      create_repo = optional(bool, true)
     })),
     agents = optional(map(map(object({
       enabled       = optional(bool, false)
@@ -162,6 +163,7 @@ variable "stages" {
     canary_verify                         = optional(bool, false)
     binary_authorization_evaluation_mode  = optional(string, "ALWAYS_ALLOW")
     binary_authorization_enforcement_mode = optional(string, "DRYRUN_AUDIT_LOG_ONLY")
+    deploy_parameters                     = optional(map(string), {})
   }))
   description = "Map of deployment stages (e.g., dev, test, prod). Keys are stage names, values configure promotion order, cluster, runtime project, network, and Binary Authorization."
   default = {
@@ -787,3 +789,31 @@ variable "default_agentic_prompt" {
   default     = "Analyze the modified files in the workspace. Audit the code against your persona's mandates and guidelines, highlighting any issues or improvements needed."
 }
 
+
+# Agent Gateway (for agentruntime)
+
+# go/keep-sorted start block=yes newline_separated=yes
+variable "agent_gateway_enable_egress" {
+  type        = bool
+  description = "When agent_gateway_enabled is true, also provision an Egress Agent Gateway (AGENT_TO_ANYWHERE) per stage alongside the Ingress Agent Gateway (CLIENT_TO_AGENT)."
+  default     = true
+}
+
+variable "agent_gateway_enabled" {
+  type        = bool
+  description = "Provision Google-managed Network Services Agent Gateways (Ingress and optional Egress) per stage for agentruntime targets and inject their resource names via Cloud Deploy deploy_parameters."
+  default     = false
+}
+
+variable "agent_gateway_location" {
+  type        = string
+  description = "Location for managed Agent Gateways. Defaults to deploy_region when null."
+  default     = null
+}
+
+variable "agent_gateway_registries" {
+  type        = list(string)
+  description = "Optional list of Agent Registry resource URIs governed by the Agent Gateways (format: //agentregistry.googleapis.com/{version}/projects/{project}/locations/{location})."
+  default     = []
+}
+# go/keep-sorted end

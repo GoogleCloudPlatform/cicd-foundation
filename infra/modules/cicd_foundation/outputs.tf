@@ -13,6 +13,16 @@
 # limitations under the License.
 
 # go/keep-sorted start block=yes newline_separated=yes
+output "agent_gateway_egress_ids" {
+  description = "Map of Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by stage name."
+  value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].agent_gateway_egress_ids : {}
+}
+
+output "agent_gateway_ingress_ids" {
+  description = "Map of Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by stage name."
+  value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].agent_gateway_ingress_ids : {}
+}
+
 output "binary_authorization_attestor_id" {
   description = "The ID of the created Binary Authorization Attestor."
   value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].binary_authorization_attestor_id : null
@@ -51,6 +61,11 @@ output "cws_clusters" {
 output "cws_service_account_email" {
   description = "The email address of the Cloud Workstations Service Account."
   value       = module.workstations.cws_service_account_email
+}
+
+output "secure_source_manager_app_repositories" {
+  description = "Map of per-app Secure Source Manager repositories created for apps declaring an `ssm` block."
+  value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].secure_source_manager_app_repositories : {}
 }
 
 output "secure_source_manager_instance_git_http" {

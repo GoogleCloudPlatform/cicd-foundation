@@ -27,6 +27,18 @@ output "webhook_trigger_secret_name" {
 # Source Control (Secure Source Manager)
 
 # go/keep-sorted start block=yes newline_separated=yes
+output "secure_source_manager_app_repositories" {
+  description = "Map of per-app Secure Source Manager repositories created for apps declaring an `ssm` block."
+  value = {
+    for k, r in google_secure_source_manager_repository.app_repos : k => {
+      id            = r.id
+      repository_id = r.repository_id
+      git_https     = r.uris[0].git_https
+      html          = r.uris[0].html
+    }
+  }
+}
+
 output "secure_source_manager_instance_git_http" {
   description = "The Git HTTP URI of the created Secure Source Manager instance."
   value = local.source.ssm && !local.ssm_instance_is_provided ? (
@@ -184,5 +196,19 @@ output "cws_image_build_runner_service_account_id" {
   value = length(local.scheduled_apps) > 0 ? (
     module.cws_image_build_runner_service_account[0].id
   ) : null
+}
+# go/keep-sorted end
+
+# Agent Gateway (for agentruntime)
+
+# go/keep-sorted start block=yes newline_separated=yes
+output "agent_gateway_egress_ids" {
+  description = "Map of Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by stage name."
+  value       = { for k, gw in google_network_services_agent_gateway.egress : k => gw.id }
+}
+
+output "agent_gateway_ingress_ids" {
+  description = "Map of Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by stage name."
+  value       = { for k, gw in google_network_services_agent_gateway.ingress : k => gw.id }
 }
 # go/keep-sorted end

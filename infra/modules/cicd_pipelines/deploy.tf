@@ -21,14 +21,14 @@ locals {
       "roles/iam.serviceAccountUser",
       "roles/run.developer",
     ] : [],
-    length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0 ? [
+    length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0 ? concat([
       "roles/aiplatform.user",
       "roles/run.admin",
       "roles/iap.admin",
       "roles/iam.serviceAccountUser",
       "roles/artifactregistry.admin",
       "roles/storage.admin",
-    ] : [],
+    ], var.agent_gateway_enabled ? ["roles/networkservices.viewer"] : []) : [],
   ))
 
   cloud_deploy_runtime_iam = length(local.cloud_deploy_apps) > 0 ? {
@@ -196,6 +196,14 @@ resource "google_clouddeploy_target" "agentruntime" {
   custom_target {
     custom_target_type = google_clouddeploy_custom_target_type.agentruntime[0].id
   }
+
+  deploy_parameters = merge(
+    coalesce(each.value.deploy_parameters, {}),
+    var.agent_gateway_enabled ? merge(
+      { "customTarget/ingressAgentGateway" = google_network_services_agent_gateway.ingress[each.key].id },
+      var.agent_gateway_enable_egress ? { "customTarget/egressAgentGateway" = google_network_services_agent_gateway.egress[each.key].id } : {}
+    ) : {}
+  )
 
   labels = local.common_labels
 
