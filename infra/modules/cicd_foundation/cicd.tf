@@ -21,6 +21,10 @@ module "cicd_pipelines" {
   enable_apis = var.enable_apis
   namespace   = var.namespace
   # go/keep-sorted start
+  agent_gateway_enable_egress                 = var.agent_gateway_enable_egress
+  agent_gateway_enabled                       = var.agent_gateway_enabled
+  agent_gateway_location                      = var.agent_gateway_location
+  agent_gateway_registries                    = var.agent_gateway_registries
   apps                                        = local.all_apps
   apps_directory                              = var.apps_directory
   artifact_registry_id                        = var.artifact_registry_id

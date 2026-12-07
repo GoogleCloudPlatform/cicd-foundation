@@ -32,6 +32,21 @@ locals {
   ssm_instance_name         = local.ssm_is_full_resource_name ? split("/", var.secure_source_manager_instance_id)[5] : (local.ssm_instance_is_provided ? var.secure_source_manager_instance_id : var.secure_source_manager_instance_name)
   ssm_location              = local.ssm_is_full_resource_name ? split("/", var.secure_source_manager_instance_id)[3] : var.secure_source_manager_region
   ssm_project               = coalesce(var.ssm_project_id, local.ssm_is_full_resource_name ? split("/", var.secure_source_manager_instance_id)[1] : data.google_project.project.project_id)
+  per_app_ssm_repos = {
+    for repo_name in distinct([
+      for _, v in var.apps : v.ssm.repo_name
+      if v.ssm != null && try(v.ssm.create_repo, true)
+      ]) : repo_name => {
+      instance_id = coalesce(
+        try([for _, v in var.apps : v.ssm.instance_id if v.ssm != null && v.ssm.repo_name == repo_name && v.ssm.instance_id != null][0], null),
+        local.ssm_instance_id
+      )
+      branch = coalesce(
+        try([for _, v in var.apps : v.ssm.branch if v.ssm != null && v.ssm.repo_name == repo_name && v.ssm.branch != null][0], null),
+        var.git_branch_trigger
+      )
+    }
+  }
   # go/keep-sorted end
 }
 
@@ -172,6 +187,54 @@ resource "google_secure_source_manager_repository_iam_binding" "repo_reader" {
   members       = [module.service_account_cloud_build.iam_email]
 }
 
+# Per-app Secure Source Manager (SSM) Repositories (for apps declaring `ssm = { repo_name = ... }`)
+
+resource "google_secure_source_manager_repository" "app_repos" {
+  for_each = local.per_app_ssm_repos
+
+  project         = local.ssm_project
+  location        = local.ssm_location
+  instance        = each.value.instance_id
+  repository_id   = each.key
+  deletion_policy = var.secure_source_manager_deletion_policy
+
+  initial_config {
+    default_branch = each.value.branch
+    gitignores     = ["python"]
+  }
+
+  lifecycle {
+    ignore_changes = [
+      initial_config,
+      instance,
+    ]
+  }
+
+  depends_on = [google_secure_source_manager_instance.cicd_foundation]
+}
+
+resource "google_secure_source_manager_branch_rule" "app_repos" {
+  for_each               = try(var.ssm_branch_rule.create, false) ? local.per_app_ssm_repos : {}
+  project                = google_secure_source_manager_repository.app_repos[each.key].project
+  location               = google_secure_source_manager_repository.app_repos[each.key].location
+  repository_id          = google_secure_source_manager_repository.app_repos[each.key].repository_id
+  branch_rule_id         = coalesce(try(var.ssm_branch_rule.branch_rule_id, null), "main-linear")
+  include_pattern        = coalesce(try(var.ssm_branch_rule.include_pattern, null), each.value.branch)
+  require_pull_request   = try(var.ssm_branch_rule.require_pull_request, true)
+  require_linear_history = try(var.ssm_branch_rule.require_linear_history, true)
+  allow_stale_reviews    = try(var.ssm_branch_rule.allow_stale_reviews, false)
+}
+
+resource "google_secure_source_manager_repository_iam_binding" "app_repo_reader" {
+  for_each = local.per_app_ssm_repos
+
+  project       = google_secure_source_manager_repository.app_repos[each.key].project
+  location      = google_secure_source_manager_repository.app_repos[each.key].location
+  repository_id = google_secure_source_manager_repository.app_repos[each.key].repository_id
+  role          = "roles/securesourcemanager.repoReader"
+  members       = [module.service_account_cloud_build.iam_email]
+}
+
 # Webhook
 
 resource "google_secret_manager_secret" "webhook_trigger" {
@@ -219,12 +282,12 @@ resource "google_secret_manager_secret_iam_policy" "policy" {
 }
 
 resource "google_secure_source_manager_hook" "cicd_foundation" {
-  for_each = { for k, v in local.ci_apps_flags : k => google_cloudbuild_trigger.ci_pipeline[k] if local.source.ssm && v.is_webhook_trigger }
+  for_each = { for k, v in local.ci_apps_flags : k => google_cloudbuild_trigger.ci_pipeline[k] if local.source.ssm && v.is_webhook_trigger && local.app_source[k].has_ssm }
 
-  project       = google_secure_source_manager_repository.cicd_foundation[0].project
+  project       = contains(keys(local.per_app_ssm_repos), local.app_source[each.key].ssm.repo_name) ? google_secure_source_manager_repository.app_repos[local.app_source[each.key].ssm.repo_name].project : (var.apps[each.key].ssm != null ? local.ssm_project : google_secure_source_manager_repository.cicd_foundation[0].project)
   hook_id       = each.value.name
-  repository_id = google_secure_source_manager_repository.cicd_foundation[0].repository_id
-  location      = google_secure_source_manager_repository.cicd_foundation[0].location
+  repository_id = contains(keys(local.per_app_ssm_repos), local.app_source[each.key].ssm.repo_name) ? google_secure_source_manager_repository.app_repos[local.app_source[each.key].ssm.repo_name].repository_id : (var.apps[each.key].ssm != null ? local.app_source[each.key].ssm.repo_name : google_secure_source_manager_repository.cicd_foundation[0].repository_id)
+  location      = contains(keys(local.per_app_ssm_repos), local.app_source[each.key].ssm.repo_name) ? google_secure_source_manager_repository.app_repos[local.app_source[each.key].ssm.repo_name].location : (var.apps[each.key].ssm != null ? local.ssm_location : google_secure_source_manager_repository.cicd_foundation[0].location)
   target_uri = format(
     local.cloudbuild_webhook_uri_template,
     each.value.project,
@@ -235,10 +298,10 @@ resource "google_secure_source_manager_hook" "cicd_foundation" {
     "key=${google_apikeys_key.cloud_build[0].key_string}",
     "secret=${google_secret_manager_secret_version.webhook_trigger[0].secret_data}",
     "trigger=${each.value.name}",
-    "projectId=${google_secure_source_manager_repository.cicd_foundation[0].project}"
+    "projectId=${contains(keys(local.per_app_ssm_repos), local.app_source[each.key].ssm.repo_name) ? google_secure_source_manager_repository.app_repos[local.app_source[each.key].ssm.repo_name].project : (var.apps[each.key].ssm != null ? local.ssm_project : google_secure_source_manager_repository.cicd_foundation[0].project)}"
   ])
   push_option {
-    branch_filter = var.git_branch_trigger
+    branch_filter = local.app_source[each.key].ssm.branch
   }
   events = ["PUSH"]
 }

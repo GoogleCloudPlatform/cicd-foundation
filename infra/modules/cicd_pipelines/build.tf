@@ -211,7 +211,19 @@ locals {
   source_uris = {
     for k, v in local.app_source : k =>
     v.has_github ? "https://github.com/${v.github.owner}/${v.github.repo}.git" : (
-      v.has_ssm ? google_secure_source_manager_repository.cicd_foundation[0].uris[0].git_https : (
+      v.has_ssm ? (
+        contains(keys(local.per_app_ssm_repos), v.ssm.repo_name)
+        ? google_secure_source_manager_repository.app_repos[v.ssm.repo_name].uris[0].git_https
+        : (
+          var.apps[k].ssm != null
+          ? replace(
+            google_secure_source_manager_repository.cicd_foundation[0].uris[0].git_https,
+            "/${google_secure_source_manager_repository.cicd_foundation[0].repository_id}.git",
+            "/${v.ssm.repo_name}.git"
+          )
+          : google_secure_source_manager_repository.cicd_foundation[0].uris[0].git_https
+        )
+        ) : (
         v.has_git_repo ? v.git_repo.url : ""
       )
     )
