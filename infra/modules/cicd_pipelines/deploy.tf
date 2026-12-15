@@ -236,13 +236,13 @@ resource "google_clouddeploy_delivery_pipeline" "continuous_delivery" {
         profiles  = [stages.value]
         target_id = each.value.runtime == "gke" ? google_clouddeploy_target.cluster[stages.value].name : (each.value.runtime == "agentruntime" ? google_clouddeploy_target.agentruntime[stages.value].name : google_clouddeploy_target.run[stages.value].name)
         dynamic "deploy_parameters" {
-          for_each = lookup(coalesce(each.value.stages, {}), stages.value, {})
+          for_each = length(lookup(coalesce(each.value.stages, {}), stages.value, {})) > 0 ? [1] : []
 
           content {
-            values = {
-              "ENV"                 = stages.value
-              deploy_parameters.key = deploy_parameters.value
-            }
+            values = merge(
+              { "ENV" = stages.value },
+              lookup(coalesce(each.value.stages, {}), stages.value, {}),
+            )
           }
         }
         dynamic "strategy" {
