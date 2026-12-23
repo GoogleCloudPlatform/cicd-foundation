@@ -1,4 +1,4 @@
-# Copyright 2023-2025 Google LLC
+# Copyright 2023-2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,6 +25,10 @@ module "cicd_pipelines" {
   agent_gateway_enabled                       = var.agent_gateway_enabled
   agent_gateway_location                      = var.agent_gateway_location
   agent_gateway_registries                    = var.agent_gateway_registries
+  agent_identity_baseline_roles               = var.agent_identity_baseline_roles
+  agent_identity_enabled                      = var.agent_identity_enabled
+  agent_identity_org_id                       = var.agent_identity_org_id
+  agentruntime_enable_cloud_run_ui            = var.agentruntime_enable_cloud_run_ui
   apps                                        = local.all_apps
   apps_directory                              = var.apps_directory
   artifact_registry_id                        = var.artifact_registry_id

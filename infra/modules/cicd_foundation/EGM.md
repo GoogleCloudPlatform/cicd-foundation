@@ -18,7 +18,7 @@ limitations under the License.
 
 ## Overview
 
-The `cicd_foundation` Terraform module (`v9-0-0`) establishes an end-to-end
+The `cicd_foundation` Terraform module (`v10-1-0`) establishes an end-to-end
 CI/CD and managed development environment foundation on Google Cloud by
 orchestrating the [`cicd_pipelines`](../cicd_pipelines/EGM.md) and
 [`cicd_workstations`](../cicd_workstations/EGM.md) modules. It unifies
@@ -38,7 +38,9 @@ built and stored in Artifact Registry by the CI/CD pipeline.
   "agentruntime"]`), and `stages` (map of stage configurations with `order`,
   `cloud_run_region`, `gke_cluster`, `gke_internal_ip`,
   `project_id`, `runtime_project_id`, `peered_network`, `require_approval`,
-  `canary_percentages`, `canary_verify`, and Binary Authorization modes).
+  `canary_percentages`, `canary_verify`, Binary Authorization modes,
+  `deploy_parameters`, `ingress_agent_gateway_id`, and
+  `egress_agent_gateway_id`).
 - Cloud Workstations inputs: `cws_clusters` (map of cluster definitions),
   `cws_configs` (map of workstation configurations supporting
   `custom_image_names`, `instances`, `boost_configs`, `accelerators`,
@@ -59,7 +61,10 @@ built and stored in Artifact Registry by the CI/CD pipeline.
   `docker_image_tag`, `gcloud_image_tag`, `skaffold_image_tag`), Binary
   Authorization/Kritis/KMS settings (`binary_authorization_always_create`,
   `kritis_*`, `kms_*`, `vulnz_attestor_name`), and agentic review defaults
-  (`default_agentic_*`).
+  (`default_agentic_*`), and `agentruntime` settings (`agent_gateway_enabled`,
+  `agent_gateway_enable_egress`, `agent_gateway_location`,
+  `agent_gateway_registries`, `agent_identity_enabled`, `agent_identity_org_id`,
+  `agent_identity_baseline_roles`, and `agentruntime_enable_cloud_run_ui`).
 - Modules and resources instantiated:
   `module.project_services_cloud_resourcemanager` and
   `module.project_services`
@@ -69,7 +74,8 @@ built and stored in Artifact Registry by the CI/CD pipeline.
   `length(local.all_apps) > 0`), `module.workstations`
   ([`../cicd_workstations`](../cicd_workstations/EGM.md)), and
   `resource.google_artifact_registry_repository_iam_member.workstation_artifactregistry_reader`.
-- Outputs: `binary_authorization_attestor_id`,
+- Outputs: `agent_gateway_egress_ids`, `agent_gateway_ingress_ids`,
+  `agent_identity_principal_sets`, `binary_authorization_attestor_id`,
   `binary_authorization_policy_ids`,
   `cloud_build_trigger_github_connection_needed`,
   `cloud_build_trigger_ids`, `cloud_build_trigger_trigger_ids`,

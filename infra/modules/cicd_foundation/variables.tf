@@ -164,8 +164,10 @@ variable "stages" {
     binary_authorization_evaluation_mode  = optional(string, "ALWAYS_ALLOW")
     binary_authorization_enforcement_mode = optional(string, "DRYRUN_AUDIT_LOG_ONLY")
     deploy_parameters                     = optional(map(string), {})
+    ingress_agent_gateway_id              = optional(string)
+    egress_agent_gateway_id               = optional(string)
   }))
-  description = "Map of deployment stages (e.g., dev, test, prod). Keys are stage names, values configure promotion order, cluster, runtime project, network, and Binary Authorization."
+  description = "Map of deployment stages (e.g., dev, test, prod). Keys are stage names, values configure promotion order, cluster, runtime project, network, Binary Authorization, optional BYO Agent Gateways, and custom deploy_parameters."
   default = {
     "dev" : { order = 10 },
     "test" : { order = 20 },
@@ -177,6 +179,20 @@ variable "stages" {
       stage_value.canary_percentages == null || stage_value.gke_cluster != null
     ])
     error_message = "The 'canary_percentages' can only be set when 'gke_cluster' is also provided for the stage."
+  }
+  validation {
+    condition = alltrue([
+      for stage_key, stage_value in var.stages :
+      stage_value.ingress_agent_gateway_id == null || can(regex("^projects/[^/]+/locations/[^/]+/agentGateways/[^/]+$", stage_value.ingress_agent_gateway_id))
+    ])
+    error_message = "The 'ingress_agent_gateway_id' must be null or match projects/<project>/locations/<location>/agentGateways/<name>."
+  }
+  validation {
+    condition = alltrue([
+      for stage_key, stage_value in var.stages :
+      stage_value.egress_agent_gateway_id == null || can(regex("^projects/[^/]+/locations/[^/]+/agentGateways/[^/]+$", stage_value.egress_agent_gateway_id))
+    ])
+    error_message = "The 'egress_agent_gateway_id' must be null or match projects/<project>/locations/<location>/agentGateways/<name>."
   }
 }
 
@@ -790,18 +806,18 @@ variable "default_agentic_prompt" {
 }
 
 
-# Agent Gateway (for agentruntime)
+# Agent Gateway, Identity & Runtime (for agentruntime)
 
 # go/keep-sorted start block=yes newline_separated=yes
 variable "agent_gateway_enable_egress" {
   type        = bool
-  description = "When agent_gateway_enabled is true, also provision an Egress Agent Gateway (AGENT_TO_ANYWHERE) per stage alongside the Ingress Agent Gateway (CLIENT_TO_AGENT)."
+  description = "When agent_gateway_enabled is true, also provision an Egress Agent Gateway (AGENT_TO_ANYWHERE) per stage alongside the Ingress Agent Gateway (CLIENT_TO_AGENT), unless overridden by a stage BYO gateway."
   default     = true
 }
 
 variable "agent_gateway_enabled" {
   type        = bool
-  description = "Provision Google-managed Network Services Agent Gateways (Ingress and optional Egress) per stage for agentruntime targets and inject their resource names via Cloud Deploy deploy_parameters."
+  description = "Provision Google-managed Network Services Agent Gateways (Ingress and optional Egress) per stage for agentruntime targets without a BYO gateway override, and inject their resource names via Cloud Deploy deploy_parameters. Egress gateways (AGENT_TO_ANYWHERE) enforce default-deny (HTTP 498) until a google_network_security_authz_policy is attached outside this module (requires networksecurity.googleapis.com in the runtime project). Pre-existing gateways can also be supplied per stage via stages[*].ingress_agent_gateway_id / egress_agent_gateway_id."
   default     = false
 }
 
@@ -813,7 +829,40 @@ variable "agent_gateway_location" {
 
 variable "agent_gateway_registries" {
   type        = list(string)
-  description = "Optional list of Agent Registry resource URIs governed by the Agent Gateways (format: //agentregistry.googleapis.com/{version}/projects/{project}/locations/{location})."
+  description = "Optional list of Agent Registry resource URIs governed by managed Egress Agent Gateways (format: //agentregistry.googleapis.com/{version}/projects/{project}/locations/{location})."
   default     = []
+}
+
+variable "agent_identity_baseline_roles" {
+  type        = list(string)
+  description = "Baseline IAM roles granted on each distinct stage runtime project to the Vertex AI Agent Engine SPIFFE principalSet:// when agent_identity_enabled is true and at least one app uses runtime \"agentruntime\". Keep app-specific data and tool IAM outside this list."
+  default = [
+    "roles/aiplatform.user",
+    "roles/logging.logWriter",
+    "roles/serviceusage.serviceUsageConsumer",
+    "roles/telemetry.writer",
+  ]
+}
+
+variable "agent_identity_enabled" {
+  type        = bool
+  description = "Enable Vertex AI Agent Engine SPIFFE Agent Identity (AGENT_IDENTITY) for agentruntime targets, emit customTarget/agentIdentityEnabled, and bind agent_identity_baseline_roles to each stage runtime project's principalSet://. Stages with an Agent Gateway always emit customTarget/agentIdentityEnabled = \"true\" because Agent Gateway requires AGENT_IDENTITY."
+  default     = true
+}
+
+variable "agent_identity_org_id" {
+  type        = string
+  description = "Optional numeric Google Cloud Organization ID used to construct the SPIFFE trust domain (agents.global.org-<ORG_ID>.system.id.goog). Leave empty to auto-resolve from each stage runtime project's org_id; required for folder-nested projects when agent_identity_enabled is true, agent_identity_baseline_roles is non-empty, and agentruntime apps are present."
+  default     = ""
+  validation {
+    condition     = var.agent_identity_org_id == "" || can(regex("^[0-9]+$", var.agent_identity_org_id))
+    error_message = "The 'agent_identity_org_id' must be empty or a numeric Google Cloud Organization ID (without the 'organizations/' prefix)."
+  }
+}
+
+variable "agentruntime_enable_cloud_run_ui" {
+  type        = bool
+  description = "Grant each stage's Cloud Deploy execution service account roles/run.admin and roles/iap.admin and materialize the IAP service identity in each stage runtime project so agentruntime custom targets can deploy an IAP-protected Cloud Run UI (e.g., adk web)."
+  default     = false
 }
 # go/keep-sorted end

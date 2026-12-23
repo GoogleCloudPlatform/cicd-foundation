@@ -72,3 +72,51 @@ resource "google_compute_network_peering_routes_config" "cluster_peering_routes"
   export_custom_routes = true
   import_custom_routes = false
 }
+
+locals {
+  agent_gateway_egress_policy_envs = {
+    for env_key, env in var.environments : env_key => env
+    if local.has_agentruntime_apps
+    && var.agent_gateway_enabled
+    && var.agent_gateway_enable_egress
+    && env.egress_agent_gateway_id == null
+    && length(env.agent_gateway_egress_allowed_hosts) > 0
+  }
+}
+
+# Optional egress AuthzPolicy for module-managed AGENT_TO_ANYWHERE Agent Gateways.
+# Egress gateways enforce default-deny (HTTP 498) until an AuthzPolicy is attached.
+# Kept outside cicd_pipelines so egress allowlists remain owned by security/landing-zone IaC.
+resource "google_network_security_authz_policy" "agent_gateway_egress" {
+  for_each = local.agent_gateway_egress_policy_envs
+  provider = google-beta
+
+  project        = module.project_spoke_service[each.key].project_id
+  location       = var.region
+  name           = "agent-gw-egress-${each.key}-allow"
+  description    = "Baseline HTTP egress allowlist for the ${each.key} Agent Gateway (AGENT_TO_ANYWHERE)."
+  action         = "ALLOW"
+  policy_profile = "REQUEST_AUTHZ"
+
+  target {
+    # load_balancing_scheme must be omitted when targeting an Agent Gateway.
+    resources = [module.cicd_foundation.agent_gateway_egress_ids[each.key]]
+  }
+
+  http_rules {
+    to {
+      operations {
+        dynamic "hosts" {
+          for_each = each.value.agent_gateway_egress_allowed_hosts
+          content {
+            exact       = hosts.value.exact
+            suffix      = hosts.value.suffix
+            ignore_case = hosts.value.ignore_case
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [module.project_spoke_service]
+}

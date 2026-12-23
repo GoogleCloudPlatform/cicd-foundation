@@ -1,4 +1,4 @@
-# Copyright 2023-2025 Google LLC
+# Copyright 2023-2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -44,7 +44,7 @@ locals {
     "tf_module_github_org"  = "GoogleCloudPlatform"
     "tf_module_github_repo" = "cicd-foundation"
     "tf_module_name"        = "cicd_foundation"
-    "tf_module_version"     = "v9-0-0"
+    "tf_module_version"     = "v10-1-0"
   }
   # merge the default labels with the user-provided labels and convert to lowercase
   common_labels = {

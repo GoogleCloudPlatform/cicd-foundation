@@ -18,9 +18,10 @@ limitations under the License.
 
 ## Overview
 
-The `cicd_pipelines` Terraform module (`v9-0-0`) provisions an end-to-end Google
+The `cicd_pipelines` Terraform module (`v10-1-0`) provisions an end-to-end Google
 Cloud-native CI/CD environment (`main.tf`, `build.tf`, `deploy.tf`, `source.tf`,
-`registry.tf`, `binauth.tf`, `workstations.tf`, `variables.tf`, `outputs.tf`).
+`registry.tf`, `binauth.tf`, `agent_gateway.tf`, `agent_identity.tf`,
+`workstations.tf`, `variables.tf`, `outputs.tf`).
 It configures source control integration (Secure Source Manager (SSM), GitHub,
 or generic Git repository webhooks), Docker Artifact Registry storage, Cloud
 Build CI pipelines (with recursive Skaffold dependency resolution, optional
@@ -46,8 +47,9 @@ rebuilds (such as Cloud Workstations base image patching).
     "cloudrun", "gke", "workstations"]`; `stages` map configuring `order`, `cloud_run_region`,
     `gke_cluster`, `gke_internal_ip`, `project_id`, `runtime_project_id`,
     `peered_network`, `require_approval`, `canary_percentages`, `canary_verify`,
-    `binary_authorization_evaluation_mode`, and
-    `binary_authorization_enforcement_mode`.
+    `binary_authorization_evaluation_mode`,
+    `binary_authorization_enforcement_mode`, `deploy_parameters`,
+    `ingress_agent_gateway_id`, and `egress_agent_gateway_id`.
   - Source Control: `git_branch_trigger`, `git_branches_regexp_trigger`,
     `github_owner`, `github_repo`, `secure_source_manager_always_create`,
     `secure_source_manager_instance_id`,
@@ -83,6 +85,12 @@ rebuilds (such as Cloud Workstations base image patching).
     `cws_image_build_runner_role_title`, `default_agentic_model`,
     `default_agentic_location`, `default_agentic_personas`,
     `default_agentic_instructions`, `default_agentic_prompt`.
+  - Agent Gateway, Identity & Runtime (`agentruntime`):
+    `agent_gateway_enabled` (default `false`), `agent_gateway_enable_egress`
+    (default `true`), `agent_gateway_location`, `agent_gateway_registries`,
+    `agent_identity_enabled` (default `true`), `agent_identity_org_id`,
+    `agent_identity_baseline_roles`, and `agentruntime_enable_cloud_run_ui`
+    (default `false`).
 - Outputs (`outputs.tf`):
   - Secret Manager: `webhook_trigger_secret_id`,
     `webhook_trigger_secret_name`.
@@ -104,7 +112,8 @@ rebuilds (such as Cloud Workstations base image patching).
     `binary_authorization_policy_id`, `binary_authorization_policy_ids`,
     `artifact_registry_repository`, `artifact_registry_repository_uri`,
     `cws_image_build_runner_service_account_email`,
-    `cws_image_build_runner_service_account_id`.
+    `cws_image_build_runner_service_account_id`, `agent_gateway_ingress_ids`,
+    `agent_gateway_egress_ids`, and `agent_identity_principal_sets`.
 - Key Modules and Data Sources: `module.project_services`
   (`terraform-google-modules/project-factory/google//modules/project_services`,
   `v18.2.0`), `module.docker_artifact_registry`
@@ -113,7 +122,13 @@ rebuilds (such as Cloud Workstations base image patching).
   and `module.cws_image_build_runner_service_account`
   (`cloud-foundation-fabric//modules/iam-service-account`, `v45.0.0`),
   `google_clouddeploy_custom_target_type.agentruntime`,
+  `google_network_services_agent_gateway.ingress`,
+  `google_network_services_agent_gateway.egress`,
+  `google_project_service_identity.aiplatform`,
   `google_project_service_identity.iap`,
+  `google_project_iam_member.agent_identity_baseline_roles`,
+  `google_project_iam_member.reasoning_engine_telemetry_writer`,
+  `google_project_iam_member.aiplatform_networkservices_viewer`,
   `google_secure_source_manager_repository_initial_config.initial_config`,
   `google_secure_source_manager_branch_rule.branch_rule`,
   `data.google_project.project`,
@@ -137,9 +152,9 @@ rebuilds (such as Cloud Workstations base image patching).
 
 - Application runtime and source validation (`variables.tf`): Every app's
   `runtime` in `var.apps` must be `null` or contained in `var.runtimes`
-  (`["cloudrun", "gke", "workstations"]`); each app may specify at most one
-  repository source (`github`, `ssm`, or `git_repo`); and all stage keys
-  referenced in an app's `stages` map must exist in `var.stages`.
+  (`["agentruntime", "cloudrun", "gke", "workstations"]`); each app may specify
+  at most one repository source (`github`, `ssm`, or `git_repo`); and all stage
+  keys referenced in an app's `stages` map must exist in `var.stages`.
 - Stage canary and CA pool validation (`variables.tf`): In `var.stages`,
   `canary_percentages` can only be set when `gke_cluster` is non-null on that
   stage, and `deploy.tf` restricts GKE Service Mesh canary strategy blocks to
@@ -150,6 +165,31 @@ rebuilds (such as Cloud Workstations base image patching).
   generate two triggers (`<prefix><app>-github` and `<prefix><app>-manual`
   where `manual` sets `source_to_build`), while SSM or `git_repo` apps
   generate a single webhook trigger (`<prefix><app>`).
+- Agent Runtime, Identity & Gateway invariants (`agent_identity.tf`,
+  `agent_gateway.tf`, `deploy.tf`, `variables.tf`):
+  - Per-stage `ingress_agent_gateway_id` and `egress_agent_gateway_id` must be
+    `null` or match `projects/<project>/locations/<location>/agentGateways/<name>`,
+    and `agent_identity_org_id` must be empty or a numeric Organization ID.
+  - Deploy parameter precedence for `agentruntime` targets is: module defaults
+    (`customTarget/agentIdentityEnabled`, `customTarget/runtimeProjectId`, and
+    module-managed gateways) < `stages[*].deploy_parameters` (ignoring blank
+    gateway strings) < typed `stages[*].ingress_agent_gateway_id` /
+    `egress_agent_gateway_id`. Stages supplying a BYO gateway (typed field or
+    non-empty `deploy_parameters["customTarget/*AgentGateway"]`) do not receive
+    a duplicate managed gateway when `agent_gateway_enabled = true`.
+  - When a stage configures a managed or BYO Agent Gateway,
+    `customTarget/agentIdentityEnabled` defaults to `"true"` and a
+    `precondition` on `google_clouddeploy_target.agentruntime` rejects explicit
+    `"false"` / `"0"` / `"no"` overrides in `deploy_parameters`.
+  - When `has_agentruntime_apps`, `agent_identity_enabled = true`, and
+    `agent_identity_baseline_roles` is non-empty,
+    `google_project_iam_member.agent_identity_baseline_roles` enforces a
+    `precondition` that an Organization ID resolves from
+    `agent_identity_org_id` or `data.google_project.agentruntime_runtime[*].org_id`
+    (failing closed for folder-nested projects where `org_id` is empty).
+  - `AGENT_TO_ANYWHERE` egress gateways enforce default-deny (HTTP 498) until a
+    `google_network_security_authz_policy` is attached outside this module
+    (see `infra/blueprints/reference`).
 - Cloud Build step ordering and conditional pipeline invariant (`build.tf`):
   Build steps in `local.ci_build_specs` execute sequentially via `wait_for`:
   optional `clone` (when using SSM or `git_repo` webhook) -> optional
@@ -223,11 +263,29 @@ rebuilds (such as Cloud Workstations base image patching).
   `roles/cloudbuild.builds.editor`, and `roles/artifactregistry.writer`), GKE
   targets (`google_clouddeploy_target.cluster`), Cloud Run targets
   (`google_clouddeploy_target.run`), the Agent Runtime custom target type
-  (`google_clouddeploy_custom_target_type.agentruntime`), project service
-  identity for IAP (`google_project_service_identity.iap`), serial delivery
+  (`google_clouddeploy_custom_target_type.agentruntime`), per-stage
+  `customTarget/agentIdentityEnabled` and `customTarget/runtimeProjectId` deploy
+  parameters, optional per-runtime-project IAP service identities
+  (`google_project_service_identity.iap`) plus `roles/run.admin` and
+  `roles/iap.admin` (only when `agentruntime_enable_cloud_run_ui = true`),
+  per-runtime-project `google_project_service_identity.aiplatform`, SPIFFE
+  `principalSet://` baseline IAM
+  (`google_project_iam_member.agent_identity_baseline_roles`, when
+  `agent_identity_enabled = true`), Reasoning Engine service agent telemetry
+  writer (`google_project_iam_member.reasoning_engine_telemetry_writer`),
+  opt-in managed Ingress/Egress Agent Gateways
+  (`google_network_services_agent_gateway.{ingress,egress}`) with
+  `roles/networkservices.viewer` on the Vertex AI service agent and stage Cloud
+  Deploy execution SA for both managed and BYO gateways, serial delivery
   pipelines (`google_clouddeploy_delivery_pipeline.continuous_delivery`), and
   release promotion automation rules
-  (`google_clouddeploy_automation.promote-release`).
+  (`google_clouddeploy_automation.promote-release`). When `var.enable_apis` is
+  `true`, `main.tf` enables `aiplatform.googleapis.com`,
+  `telemetry.googleapis.com`, optional `iap.googleapis.com` /
+  `run.googleapis.com`, and `networkservices.googleapis.com` only when
+  `var.project_id` is itself a stage runtime project; separate spoke
+  `runtime_project_id`s must enable those APIs (plus
+  `networksecurity.googleapis.com` for `AuthzPolicy`) externally.
 - Secure Source Manager, Private CA, and Webhook Secrets (`source.tf`):
   Conditionally provisions an Enterprise Private CA pool and Root CA
   (`google_privateca_ca_pool.ssm_ca_pool`,

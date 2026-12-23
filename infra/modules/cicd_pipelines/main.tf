@@ -1,4 +1,4 @@
-# Copyright 2023-2025 Google LLC
+# Copyright 2023-2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -28,7 +28,9 @@ locals {
     length(local.cloud_deploy_apps) > 0 ? ["clouddeploy.googleapis.com"] : [],
     length(local.scheduled_apps) > 0 ? ["cloudscheduler.googleapis.com"] : [],
     local.source.ssm ? ["apikeys.googleapis.com", "securesourcemanager.googleapis.com"] : [],
-    var.agent_gateway_enabled && local.has_agentruntime_apps ? ["networkservices.googleapis.com"] : []
+    local.hub_is_agentruntime_project ? ["aiplatform.googleapis.com", "telemetry.googleapis.com"] : [],
+    local.hub_is_agentruntime_project && var.agentruntime_enable_cloud_run_ui ? ["iap.googleapis.com", "run.googleapis.com"] : [],
+    local.hub_has_agent_gateway ? ["networkservices.googleapis.com"] : [],
   )
 
   app_source = {
@@ -145,7 +147,7 @@ locals {
     "tf_module_github_org"  = "GoogleCloudPlatform"
     "tf_module_github_repo" = "cicd-foundation"
     "tf_module_name"        = "cicd_pipelines"
-    "tf_module_version"     = "v9-0-0"
+    "tf_module_version"     = "v10-1-0"
   }
 
   github_owner = var.github_owner != null && var.github_owner != "" ? var.github_owner : null
@@ -153,6 +155,10 @@ locals {
   github_repo = var.github_repo != null && var.github_repo != "" ? var.github_repo : null
 
   has_agentruntime_apps = length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0
+
+  hub_has_agent_gateway = contains(local.agent_gateway_iam_projects, var.project_id)
+
+  hub_is_agentruntime_project = contains(local.agentruntime_projects, var.project_id)
 
   kms_project_id = data.google_project.project.project_id
 

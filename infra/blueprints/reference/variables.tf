@@ -13,6 +13,47 @@
 # limitations under the License.
 
 # go/keep-sorted start block=yes newline_separated=yes
+variable "agent_gateway_enable_egress" {
+  description = "When agent_gateway_enabled is true, also provision an Egress Agent Gateway (AGENT_TO_ANYWHERE) per spoke environment unless overridden by environments[*].egress_agent_gateway_id."
+  type        = bool
+  default     = true
+}
+
+variable "agent_gateway_enabled" {
+  description = "Provision managed Network Services Agent Gateways per spoke environment for agentruntime apps without a BYO override. Egress gateways default-deny (HTTP 498) until an AuthzPolicy is attached (see environments[*].agent_gateway_egress_allowed_hosts)."
+  type        = bool
+  default     = false
+}
+
+variable "agent_gateway_registries" {
+  description = "Optional list of Agent Registry resource URIs governed by managed Egress Agent Gateways."
+  type        = list(string)
+  default     = []
+}
+
+variable "agent_identity_baseline_roles" {
+  description = "Baseline IAM roles granted on each spoke runtime service project to the Vertex AI Agent Engine SPIFFE principalSet:// when agent_identity_enabled is true and at least one app uses runtime \"agentruntime\"."
+  type        = list(string)
+  default = [
+    "roles/aiplatform.user",
+    "roles/logging.logWriter",
+    "roles/serviceusage.serviceUsageConsumer",
+    "roles/telemetry.writer",
+  ]
+}
+
+variable "agent_identity_enabled" {
+  description = "Enable Vertex AI Agent Engine SPIFFE Agent Identity baseline IAM per spoke runtime service project (using org_id) and emit customTarget/agentIdentityEnabled for agentruntime targets."
+  type        = bool
+  default     = true
+}
+
+variable "agentruntime_enable_cloud_run_ui" {
+  description = "Grant each stage's Cloud Deploy execution service account roles/run.admin and roles/iap.admin and materialize the IAP service identity in spoke runtime service projects for optional Cloud Run adk web deployments."
+  type        = bool
+  default     = false
+}
+
 variable "apps" {
   description = "Map of applications to be deployed."
   type = map(object({
@@ -301,10 +342,41 @@ variable "environments" {
     canary_verify                         = optional(bool, false)
     binary_authorization_evaluation_mode  = optional(string, "ALWAYS_ALLOW")
     binary_authorization_enforcement_mode = optional(string, "DRYRUN_AUDIT_LOG_ONLY")
+    ingress_agent_gateway_id              = optional(string)
+    egress_agent_gateway_id               = optional(string)
+    agent_gateway_egress_allowed_hosts = optional(list(object({
+      exact       = optional(string)
+      suffix      = optional(string)
+      ignore_case = optional(bool, false)
+    })), [])
   }))
   validation {
     condition     = length(var.environments) > 0
     error_message = "At least one spoke environment must be defined in `environments`."
+  }
+  validation {
+    condition = alltrue([
+      for _, env in var.environments :
+      length(env.agent_gateway_egress_allowed_hosts) <= 10
+    ])
+    error_message = "Each environment's `agent_gateway_egress_allowed_hosts` may contain at most 10 host matchers (Cloud Network Security AuthzPolicy limit)."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for _, env in var.environments : [
+        for host in env.agent_gateway_egress_allowed_hosts :
+        ((host.exact != null && host.exact != "" ? 1 : 0) + (host.suffix != null && host.suffix != "" ? 1 : 0)) == 1
+      ]
+    ]))
+    error_message = "Each entry in `agent_gateway_egress_allowed_hosts` must specify exactly one non-empty `exact` or `suffix` host matcher."
+  }
+  validation {
+    condition = alltrue([
+      for _, env in var.environments :
+      (env.ingress_agent_gateway_id == null || can(regex("^projects/[^/]+/locations/[^/]+/agentGateways/[^/]+$", env.ingress_agent_gateway_id)))
+      && (env.egress_agent_gateway_id == null || can(regex("^projects/[^/]+/locations/[^/]+/agentGateways/[^/]+$", env.egress_agent_gateway_id)))
+    ])
+    error_message = "Each environment's `ingress_agent_gateway_id` and `egress_agent_gateway_id` must be null or match projects/<project>/locations/<location>/agentGateways/<name>."
   }
 }
 

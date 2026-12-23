@@ -1,4 +1,4 @@
-# Copyright 2024-2025 Google LLC
+# Copyright 2024-2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -14,13 +14,18 @@
 
 # go/keep-sorted start block=yes newline_separated=yes
 output "agent_gateway_egress_ids" {
-  description = "Map of Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by stage name."
+  description = "Map of module-managed Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by stage name (excludes stages using a BYO override)."
   value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].agent_gateway_egress_ids : {}
 }
 
 output "agent_gateway_ingress_ids" {
-  description = "Map of Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by stage name."
+  description = "Map of module-managed Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by stage name (excludes stages using a BYO override)."
   value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].agent_gateway_ingress_ids : {}
+}
+
+output "agent_identity_principal_sets" {
+  description = "Map of Vertex AI Agent Engine SPIFFE principalSet:// identifiers keyed by stage runtime project ID (populated when agent_identity_enabled is true and at least one app uses runtime \"agentruntime\")."
+  value       = length(local.all_apps) > 0 ? module.cicd_pipelines[0].agent_identity_principal_sets : {}
 }
 
 output "binary_authorization_attestor_id" {

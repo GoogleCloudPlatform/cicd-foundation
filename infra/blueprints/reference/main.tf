@@ -17,6 +17,10 @@ locals {
     for principal in var.developers :
     length(regexall("^(user|group|serviceAccount|domain|principal|principalSet):", principal)) > 0 ? principal : "user:${principal}"
   ]
+
+  has_agentruntime_apps = anytrue([
+    for _, app in var.apps : try(app.runtime, null) == "agentruntime"
+  ])
 }
 
 module "org" {
@@ -120,7 +124,13 @@ module "project_spoke_service" {
   name          = each.value.projects.service
   parent        = module.folder_spoke[each.key].id
   project_reuse = var.projects_create ? null : {}
-  services      = coalesce(each.value.projects.service_services, var.spoke_service_services)
+  services = distinct(concat(
+    coalesce(each.value.projects.service_services, var.spoke_service_services),
+    local.has_agentruntime_apps ? ["aiplatform.googleapis.com", "telemetry.googleapis.com"] : [],
+    local.has_agentruntime_apps && var.agentruntime_enable_cloud_run_ui ? ["iap.googleapis.com", "run.googleapis.com"] : [],
+    local.has_agentruntime_apps && (var.agent_gateway_enabled || each.value.ingress_agent_gateway_id != null || each.value.egress_agent_gateway_id != null) ? ["networkservices.googleapis.com"] : [],
+    contains(keys(local.agent_gateway_egress_policy_envs), each.key) ? ["networksecurity.googleapis.com"] : [],
+  ))
   shared_vpc_service_config = {
     host_project = module.project_spoke_host[each.key].project_id
     service_agent_iam = {
