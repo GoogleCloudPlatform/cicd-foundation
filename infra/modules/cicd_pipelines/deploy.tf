@@ -1,4 +1,4 @@
-# Copyright 2023-2025 Google LLC
+# Copyright 2023-2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -21,20 +21,24 @@ locals {
       "roles/iam.serviceAccountUser",
       "roles/run.developer",
     ] : [],
-    length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0 ? concat([
+    local.has_agentruntime_apps ? concat([
       "roles/aiplatform.user",
-      "roles/run.admin",
-      "roles/iap.admin",
-      "roles/iam.serviceAccountUser",
       "roles/artifactregistry.admin",
+      "roles/iam.serviceAccountUser",
       "roles/storage.admin",
-    ], var.agent_gateway_enabled ? ["roles/networkservices.viewer"] : []) : [],
+      ], var.agentruntime_enable_cloud_run_ui ? [
+      "roles/iap.admin",
+      "roles/run.admin",
+    ] : []) : [],
   ))
 
   cloud_deploy_runtime_iam = length(local.cloud_deploy_apps) > 0 ? {
     for pair in flatten([
       for stage_key, stage_value in var.stages : [
-        for role in local.cloud_deploy_runtime_roles : {
+        for role in distinct(concat(
+          local.cloud_deploy_runtime_roles,
+          local.has_agentruntime_apps && local.stage_has_agent_gateway[stage_key] ? ["roles/networkservices.viewer"] : [],
+          )) : {
           stage_key = stage_key
           role      = role
         }
@@ -198,11 +202,26 @@ resource "google_clouddeploy_target" "agentruntime" {
   }
 
   deploy_parameters = merge(
-    coalesce(each.value.deploy_parameters, {}),
-    var.agent_gateway_enabled ? merge(
-      { "customTarget/ingressAgentGateway" = google_network_services_agent_gateway.ingress[each.key].id },
-      var.agent_gateway_enable_egress ? { "customTarget/egressAgentGateway" = google_network_services_agent_gateway.egress[each.key].id } : {}
-    ) : {}
+    {
+      "customTarget/agentIdentityEnabled" = tostring(var.agent_identity_enabled || local.stage_has_agent_gateway[each.key])
+      "customTarget/runtimeProjectId"     = local.stage_runtime_projects[each.key]
+    },
+    contains(keys(local.agent_gateway_ingress_managed_stages), each.key) ? {
+      "customTarget/ingressAgentGateway" = google_network_services_agent_gateway.ingress[each.key].id
+    } : {},
+    contains(keys(local.agent_gateway_egress_managed_stages), each.key) ? {
+      "customTarget/egressAgentGateway" = google_network_services_agent_gateway.egress[each.key].id
+    } : {},
+    {
+      for k, v in coalesce(each.value.deploy_parameters, {}) : k => v
+      if !(contains(["customTarget/ingressAgentGateway", "customTarget/egressAgentGateway"], k) && try(trimspace(v), "") == "")
+    },
+    each.value.ingress_agent_gateway_id != null ? {
+      "customTarget/ingressAgentGateway" = each.value.ingress_agent_gateway_id
+    } : {},
+    each.value.egress_agent_gateway_id != null ? {
+      "customTarget/egressAgentGateway" = each.value.egress_agent_gateway_id
+    } : {},
   )
 
   labels = local.common_labels
@@ -211,14 +230,26 @@ resource "google_clouddeploy_target" "agentruntime" {
     ignore_changes = [
       labels,
     ]
+    precondition {
+      condition = !local.stage_has_agent_gateway[each.key] || !contains(
+        ["0", "false", "no"],
+        lower(trimspace(try(coalesce(each.value.deploy_parameters["customTarget/agentIdentityEnabled"]), ""))),
+      )
+      error_message = "Stage \"${each.key}\" configures an Agent Gateway, which requires AGENT_IDENTITY. Remove customTarget/agentIdentityEnabled = \"false\" (or \"0\"/\"no\") from stages[\"${each.key}\"].deploy_parameters."
+    }
   }
 }
 
 resource "google_project_service_identity" "iap" {
-  count    = length([for _, c in var.apps : c if try(c.runtime, "") == "agentruntime"]) > 0 ? 1 : 0
+  for_each = var.agentruntime_enable_cloud_run_ui ? local.agentruntime_projects : toset([])
   provider = google-beta
-  project  = local.build_project_id
-  service  = "iap.googleapis.com"
+
+  project = each.value
+  service = "iap.googleapis.com"
+
+  depends_on = [
+    module.project_services,
+  ]
 }
 
 resource "google_clouddeploy_delivery_pipeline" "continuous_delivery" {

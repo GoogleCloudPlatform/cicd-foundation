@@ -1,4 +1,4 @@
-# Copyright 2023-2025 Google LLC
+# Copyright 2023-2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -199,16 +199,21 @@ output "cws_image_build_runner_service_account_id" {
 }
 # go/keep-sorted end
 
-# Agent Gateway (for agentruntime)
+# Agent Gateway & Identity (for agentruntime)
 
 # go/keep-sorted start block=yes newline_separated=yes
 output "agent_gateway_egress_ids" {
-  description = "Map of Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by stage name."
+  description = "Map of module-managed Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by stage name (excludes stages using a BYO override)."
   value       = { for k, gw in google_network_services_agent_gateway.egress : k => gw.id }
 }
 
 output "agent_gateway_ingress_ids" {
-  description = "Map of Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by stage name."
+  description = "Map of module-managed Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by stage name (excludes stages using a BYO override)."
   value       = { for k, gw in google_network_services_agent_gateway.ingress : k => gw.id }
+}
+
+output "agent_identity_principal_sets" {
+  description = "Map of Vertex AI Agent Engine SPIFFE principalSet:// identifiers keyed by stage runtime project ID (populated when agent_identity_enabled is true and at least one app uses runtime \"agentruntime\")."
+  value       = local.agent_identity_principal_sets
 }
 # go/keep-sorted end

@@ -13,6 +13,21 @@
 # limitations under the License.
 
 # go/keep-sorted start block=yes newline_separated=yes
+output "agent_gateway_egress_ids" {
+  description = "Map of module-managed Egress Agent Gateway (AGENT_TO_ANYWHERE) resource IDs keyed by spoke environment name."
+  value       = module.cicd_foundation.agent_gateway_egress_ids
+}
+
+output "agent_gateway_ingress_ids" {
+  description = "Map of module-managed Ingress Agent Gateway (CLIENT_TO_AGENT) resource IDs keyed by spoke environment name."
+  value       = module.cicd_foundation.agent_gateway_ingress_ids
+}
+
+output "agent_identity_principal_sets" {
+  description = "Map of Vertex AI Agent Engine SPIFFE principalSet:// identifiers keyed by spoke runtime project ID."
+  value       = module.cicd_foundation.agent_identity_principal_sets
+}
+
 output "cloud_build_trigger_github_connection_needed" {
   description = "Instructions to connect GitHub repository if using GitHub source."
   value       = module.cicd_foundation.cloud_build_trigger_github_connection_needed

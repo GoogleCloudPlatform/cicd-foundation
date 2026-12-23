@@ -27,6 +27,8 @@ locals {
       canary_verify                         = env.canary_verify
       binary_authorization_evaluation_mode  = env.binary_authorization_evaluation_mode
       binary_authorization_enforcement_mode = env.binary_authorization_enforcement_mode
+      ingress_agent_gateway_id              = env.ingress_agent_gateway_id
+      egress_agent_gateway_id               = env.egress_agent_gateway_id
     }
   }
 
@@ -72,12 +74,20 @@ locals {
 }
 
 module "cicd_foundation" {
-  source = "github.com/GoogleCloudPlatform/cicd-foundation//infra/modules/cicd_foundation?ref=v9.0.0"
+  source = "github.com/GoogleCloudPlatform/cicd-foundation//infra/modules/cicd_foundation?ref=v10.1.0"
 
   project_id = module.project_hub_supplychain.project_id
 
-  # go/keep-sorted start
-  apps = local.apps
+  # go/keep-sorted start block=yes
+  agent_gateway_enable_egress      = var.agent_gateway_enable_egress
+  agent_gateway_enabled            = var.agent_gateway_enabled
+  agent_gateway_location           = var.region
+  agent_gateway_registries         = var.agent_gateway_registries
+  agent_identity_baseline_roles    = var.agent_identity_baseline_roles
+  agent_identity_enabled           = var.agent_identity_enabled
+  agent_identity_org_id            = tostring(var.org_id)
+  agentruntime_enable_cloud_run_ui = var.agentruntime_enable_cloud_run_ui
+  apps                             = local.apps
   artifact_registry_readers = concat(
     [for env_key in sort(keys(var.environments)) : module.sa_cluster[env_key].iam_email],
     ["serviceAccount:service-${module.project_hub_supplychain.number}@gcp-sa-workstationsvm.iam.gserviceaccount.com"],
